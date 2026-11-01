@@ -6,6 +6,7 @@
   "compatibility_date": "2026-10-01",
   // Keep the variables you set in the dashboard when a new version deploys.
   "keep_vars": true,
+  "build": { "command": "npm run build" },
   "assets": {
     "directory": "apps/web/dist",
     "binding": "ASSETS",
