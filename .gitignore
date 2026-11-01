@@ -1,0 +1,14 @@
+node_modules
+dist
+*.db
+*.db-*
+.DS_Store
+.env
+.env.*
+!.env.example
+apps/server/data/
+.wrangler/
+apps/worker/.data/
+.dev.vars
+deploy/import-my-data.sql
+.claude/
