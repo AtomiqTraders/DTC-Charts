@@ -8,6 +8,8 @@ export interface ScriptDoc {
   forkedFrom: string | null;
   updatedAt: number;
   source: string;
+  /** Public script by the site owner (shown as "By Grimm"). */
+  official?: boolean;
 }
 
 export type ScriptDraft = Pick<ScriptDoc, "name" | "description" | "source" | "visibility">;
