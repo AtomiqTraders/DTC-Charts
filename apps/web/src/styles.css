@@ -1016,3 +1016,10 @@ body.is-home #root { height: auto; }
 .account__who { display: block; padding: 6px 10px 4px; color: var(--dim); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .account__link { display: flex; align-items: center; height: 34px; padding: 0 10px; border-radius: 9px; font: 500 12.5px var(--font); color: var(--ink); text-decoration: none; }
 .account__link:hover { background: var(--hover); }
+
+/* indicator picker: script sections */
+.ind-section { display: flex; align-items: center; gap: 8px; padding: 12px 10px 6px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+.ind-section img { border-radius: 4px; }
+.ind-section small { font: 600 10.5px var(--mono); letter-spacing: 0; padding: 1px 6px; border-radius: 6px; background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.ind-row__badge--grimm { color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent2)); }
+.ind-row__badge--community { color: #ffb547; background: color-mix(in srgb, #ffb547 16%, transparent); }
