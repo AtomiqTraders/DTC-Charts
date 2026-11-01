@@ -17,7 +17,7 @@
     {
       "binding": "DB",
       "database_name": "dtc-charts",
-      "database_id": "948d66c2-2583-43d5-b0a9-461319dc8c3e"
+      "database_id": "cba33f02-398d-41b4-80f2-5541edf038e8"
     }
   ],
   "observability": { "enabled": true }
