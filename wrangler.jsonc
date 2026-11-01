@@ -1,0 +1,23 @@
+// Cloudflare Workers config. Cloudflare reads this when it builds from GitHub.
+// The only thing to edit: paste your D1 database ID below (see DEPLOY.md, step 3).
+{
+  "name": "dtc-charts",
+  "main": "apps/worker/src/index.ts",
+  "compatibility_date": "2026-10-01",
+  // Keep the variables you set in the dashboard when a new version deploys.
+  "keep_vars": true,
+  "assets": {
+    "directory": "apps/web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/auth/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "dtc-charts",
+      "database_id": "PASTE-YOUR-D1-DATABASE-ID-HERE"
+    }
+  ],
+  "observability": { "enabled": true }
+}
