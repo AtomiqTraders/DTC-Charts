@@ -160,7 +160,14 @@ function validateScript(b: unknown): { ok: true; value: Pick<ScriptRow, "name" |
   return { ok: true, value: { name, description, source, visibility } };
 }
 
-const publicView = (r: ScriptRow, me: string) => ({
+/** The owner's user id (OWNER_DISCORD_ID), whose public scripts are featured as "By Grimm". */
+const ownerUid = (c: Context<Vars>) => {
+  const s = settings(c.env, c.req.url);
+  return s.local ? LOCAL_USER : s.ownerDiscordId ? `d:${s.ownerDiscordId}` : "";
+};
+
+const publicView = (r: ScriptRow, me: string, owner = "") => ({
+  official: !!owner && r.owner_id === owner,
   id: r.id,
   name: r.name,
   description: r.description,
@@ -191,7 +198,7 @@ app.get("/api/scripts", async (c) => {
           .bind(q, q)
           .all<ScriptRow>()
       : await c.env.DB.prepare(`${SELECT} WHERE s.owner_id = ? ORDER BY s.updated_at DESC LIMIT 500`).bind(me).all<ScriptRow>();
-  return c.json(results.map((r) => publicView(r, me)));
+  return c.json(results.map((r) => publicView(r, me, ownerUid(c))));
 });
 
 /**
@@ -219,7 +226,7 @@ app.get("/api/scripts/library", async (c) => {
 app.get("/api/scripts/:id", async (c) => {
   const r = await visibleScript(c.env, c.req.param("id"), userOf(c));
   // Same 404 for private and missing so ids of private scripts don't leak.
-  return r ? c.json(publicView(r, userOf(c))) : bad(c, "not found", 404);
+  return r ? c.json(publicView(r, userOf(c), ownerUid(c))) : bad(c, "not found", 404);
 });
 
 async function countScripts(env: Env, me: string) {
@@ -236,7 +243,7 @@ app.post("/api/scripts", async (c) => {
   await c.env.DB.prepare("INSERT INTO scripts (id, owner_id, name, description, source, visibility, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
     .bind(id, me, v.value.name, v.value.description, v.value.source, v.value.visibility, now, now)
     .run();
-  return c.json(publicView((await visibleScript(c.env, id, me))!, me));
+  return c.json(publicView((await visibleScript(c.env, id, me))!, me, ownerUid(c)));
 });
 
 app.put("/api/scripts/:id", async (c) => {
@@ -248,7 +255,7 @@ app.put("/api/scripts/:id", async (c) => {
   await c.env.DB.prepare("UPDATE scripts SET name = ?, description = ?, source = ?, visibility = ?, updated_at = ? WHERE id = ? AND owner_id = ?")
     .bind(v.value.name, v.value.description, v.value.source, v.value.visibility, Date.now(), r.id, me)
     .run();
-  return c.json(publicView((await visibleScript(c.env, r.id, me))!, me));
+  return c.json(publicView((await visibleScript(c.env, r.id, me))!, me, ownerUid(c)));
 });
 
 app.delete("/api/scripts/:id", async (c) => {
@@ -270,7 +277,7 @@ app.post("/api/scripts/:id/fork", async (c) => {
   await c.env.DB.prepare("INSERT INTO scripts (id, owner_id, name, description, source, visibility, forked_from, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'private', ?, ?, ?)")
     .bind(id, me, `${r.name} (copy)`.slice(0, SCRIPT_LIMITS.name), r.description, r.source, r.id, now, now)
     .run();
-  return c.json(publicView((await visibleScript(c.env, id, me))!, me));
+  return c.json(publicView((await visibleScript(c.env, id, me))!, me, ownerUid(c)));
 });
 
 app.all("/api/*", (c) => bad(c, "not found", 404));
