@@ -146,14 +146,14 @@ export const DEFAULT_CHART: ChartPrefs = {
 export const DEFAULT_UI: UiPrefs = { toolbarSide: "left", scale: 1, radius: 18, gap: 12, font: "Inter", liquid: "everywhere", refraction: 48, intro: true, tourSeen: false };
 
 const DEFAULTS: Settings = {
-  theme: "Nebula",
+  theme: "Paper",
   customTheme: { ...THEMES[0], name: "Custom" },
   chartType: "candles",
   logScale: false,
   showVolume: true,
   layout: 1,
   panes: [
-    { symbol: "BTCUSDT", tf: "15m", indicators: starter() },
+    { symbol: "BTCUSDT", tf: "15m", indicators: [] },
     { symbol: "ETHUSDT", tf: "15m", indicators: [] },
     { symbol: "SOLUSDT", tf: "15m", indicators: [] },
     { symbol: "BNBUSDT", tf: "15m", indicators: [] },
@@ -177,7 +177,7 @@ const DEFAULTS: Settings = {
   drawDefaults: {},
   drawTemplates: {},
   favTools: ["trend", "hline", "rect", "long"],
-  favBar: { visible: true, x: 80, y: 9999 },
+  favBar: { visible: false, x: 80, y: 9999 },
 };
 
 const KEY = "settings";
