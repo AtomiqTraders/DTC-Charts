@@ -223,7 +223,7 @@ export async function searchRemote(q: string, signal?: AbortSignal): Promise<Ins
 const DAY = 86_400;
 const now = () => Date.now() / 1000;
 type Raw = [number, number, number, number, number, number];
-type Source = "lse" | "yahoo";
+type Source = "oanda" | "lse" | "yahoo";
 
 /** Folds source candles into app-timeframe buckets (also merges a provider's unaligned "latest" point). */
 function fold(rows: Raw[], bucket: (t: number) => number): Bar[] {
@@ -369,6 +369,66 @@ function lseCandidates(inst: Instrument): [market: string, symbols: string[]][] 
   }
 }
 
+// ----- OANDA (real-time forex, metals, index CFDs, energy) -----
+
+const OPLAN: Record<Timeframe, { g: string; sec: number }> = {
+  "1m": { g: "M1", sec: 60 },
+  "3m": { g: "M1", sec: 180 },
+  "5m": { g: "M5", sec: 300 },
+  "15m": { g: "M15", sec: 900 },
+  "30m": { g: "M30", sec: 1800 },
+  "1h": { g: "H1", sec: 3600 },
+  "2h": { g: "H2", sec: 7200 },
+  "4h": { g: "H4", sec: 14_400 },
+  "6h": { g: "H6", sec: 21_600 },
+  "12h": { g: "H12", sec: 43_200 },
+  "1d": { g: "D", sec: DAY },
+  "3d": { g: "D", sec: 3 * DAY },
+  "1w": { g: "W", sec: 7 * DAY },
+  "1M": { g: "M", sec: 30 * DAY },
+};
+// OANDA's daily/weekly/monthly candles are aligned to 00:00 UTC (the server asks for that).
+const oandaBucket = (tf: Timeframe) => {
+  const sec = OPLAN[tf].sec;
+  return isCalendar(tf) ? (t: number) => calendarBucket(tf, Math.floor(t / DAY) * DAY) : (t: number) => Math.floor(t / sec) * sec;
+};
+
+/** OANDA instrument names to try for one of our instruments (only names the account can price are used). */
+function oandaCandidates(inst: Instrument): string[] {
+  const t = inst.ticker;
+  if (inst.cat === "forex") return [`${t.slice(0, 3)}_${t.slice(3)}`];
+  const m: Record<string, string[]> = {
+    XAUUSD: ["XAU_USD"], XAGUSD: ["XAG_USD"], XPTUSD: ["XPT_USD"], XPDUSD: ["XPD_USD"], COPPER: ["XCU_USD"],
+    USOIL: ["WTICO_USD"], UKOIL: ["BCO_USD"], NATGAS: ["NATGAS_USD"],
+    CORN: ["CORN_USD"], WHEAT: ["WHEAT_USD"], SOYBEAN: ["SOYBN_USD"],
+    SPX: ["SPX500_USD"], NDX: ["NAS100_USD"], DJI: ["US30_USD"], RUT: ["US2000_USD"], DAX: ["DE30_EUR", "DE40_EUR"], UKX: ["UK100_GBP"],
+    CAC: ["FR40_EUR"], SX5E: ["EU50_EUR"], NI225: ["JP225_USD", "JP225Y_JPY"], HSI: ["HK33_HKD"], ASX200: ["AU200_AUD"], AEX: ["NL25_EUR"],
+    SMI: ["CH20_CHF"], IBEX: ["ESPIX_EUR"], NIFTY: ["IN50_USD"],
+  };
+  return inst.cat === "metals" || inst.cat === "energy" || inst.cat === "agri" || inst.cat === "indices" ? (m[t] ?? []) : [];
+}
+
+let oandaOn: Promise<Set<string>> | null = null;
+const oandaInstruments = () =>
+  (oandaOn ??= getJson<{ enabled: boolean; instruments: { name: string }[] }>("/api/oanda/status").then(
+    (s) => new Set(s.enabled ? s.instruments.map((i) => i.name) : []),
+    () => ((oandaOn = null), new Set<string>()),
+  ));
+
+async function oandaHistory(name: string, tf: Timeframe, endTime?: number) {
+  const q = new URLSearchParams({ instrument: name, granularity: OPLAN[tf].g, count: tf === "3m" ? "4500" : "1500" });
+  if (endTime) q.set("to", String(Math.floor(endTime)));
+  const { bars } = await getJson<{ bars: Raw[] }>(`/api/oanda/candles?${q}`);
+  const out = fold(bars, oandaBucket(tf));
+  return endTime ? out.filter((b) => b.time < endTime) : out;
+}
+
+async function oandaLatest(name: string, tf: Timeframe, signal?: AbortSignal) {
+  const q = new URLSearchParams({ instrument: name, granularity: OPLAN[tf].g });
+  const { bars } = await getJson<{ bars: Raw[] }>(`/api/oanda/latest?${q}`, signal);
+  return fold(bars, oandaBucket(tf));
+}
+
 let lseOn: Promise<boolean> | null = null;
 const lseEnabled = () =>
   (lseOn ??= getJson<{ enabled: boolean }>("/api/market/lse/status").then(
@@ -396,6 +456,11 @@ function route(symbol: string) {
   if (!r) {
     r = (async () => {
       const inst = instrument(symbol)!;
+      // OANDA first: it's real time. Only instruments the account can price are used.
+      const cands = oandaCandidates(inst);
+      const priced = cands.length ? await oandaInstruments() : null;
+      const oName = priced ? cands.find((n) => priced.has(n)) : undefined;
+      if (oName) return { src: "oanda" as const, symbol: oName };
       if (!(await lseEnabled())) return { src: "yahoo" as const };
       for (const [market, cands] of lseCandidates(inst)) {
         if (market === "us_stocks") return { src: "lse" as const, market, symbol: cands[0] };
@@ -428,7 +493,9 @@ async function lseLatest(market: string, sym: string, lseTf: string, signal?: Ab
 export async function sourceOf(symbol: string): Promise<string> {
   if (!isMarket(symbol)) return "Binance";
   const inst = instOf(symbol);
-  if ((await route(symbol)).src === "lse") return "LSE";
+  const src = (await route(symbol)).src;
+  if (src === "oanda") return "OANDA";
+  if (src === "lse") return "LSE";
   // Yahoo has no spot metals or energy, so those charts are front-month futures.
   return /=F$/.test(inst.yahoo) && inst.cat !== "futures" ? "Yahoo · futures" : "Yahoo";
 }
@@ -474,6 +541,14 @@ const marketFeed: Datafeed = {
   async history(symbol, tf, { endTime } = {}) {
     const inst = instOf(symbol);
     const r = await route(symbol);
+    if (r.src === "oanda") {
+      try {
+        return await oandaHistory(r.symbol!, tf as Timeframe, endTime);
+      } catch (e) {
+        if (!isHard(e) || endTime) throw e;
+        demote(symbol);
+      }
+    }
     if (r.src === "lse") {
       try {
         return await lseHistory(r.market!, r.symbol!, tf as Timeframe, endTime);
@@ -499,7 +574,10 @@ const marketFeed: Datafeed = {
       try {
         const r = await route(symbol);
         let bars: Bar[];
-        if (r.src === "lse") {
+        if (r.src === "oanda") {
+          bars = await oandaLatest(r.symbol!, t, ctrl.signal);
+          every = 1_000; // near real time; the server shares each request between viewers
+        } else if (r.src === "lse") {
           // LSE's newest-rows call in the source timeframe; fold into the app's.
           bars = fold(await lseLatest(r.market!, r.symbol!, LPLAN[t].tf, ctrl.signal), lseBucket(t));
           every = 10_000; // the free plan allows 60 calls a minute
@@ -535,35 +613,53 @@ const marketFeed: Datafeed = {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const emit = (s: string, last: number, prev: number) =>
       !stopped && onTicker({ symbol: s, last, open: prev, changePct: prev ? ((last - prev) / prev) * 100 : 0 });
+    let slowAt = 0;
     const poll = async () => {
       const routed = await Promise.all(symbols.map(async (s) => [s, await route(s)] as const));
-      const viaYahoo = routed.filter(([, r]) => r.src === "yahoo").map(([s]) => s);
-      const viaLse = routed.filter(([, r]) => r.src === "lse");
-      const byYahoo = new Map(viaYahoo.map((s) => [instOf(s).yahoo, s]));
-      const yahoos = [...byYahoo.keys()];
-      for (let i = 0; i < yahoos.length && !stopped; i += 20) {
+      // OANDA refreshes every 2 s; Yahoo/LSE stay on their slower cadence.
+      const viaOanda = routed.filter(([, r]) => r.src === "oanda");
+      for (let i = 0; i < viaOanda.length && !stopped; i += 40) {
+        const chunk = viaOanda.slice(i, i + 40);
         try {
-          const j = await getJson<Record<string, { last: number; prevClose: number }>>(`/api/market/quotes?symbols=${yahoos.slice(i, i + 20).map(encodeURIComponent).join(",")}`);
-          for (const [y, q] of Object.entries(j)) {
-            const s = byYahoo.get(y);
-            if (s) emit(s, q.last, q.prevClose);
+          const j = await getJson<Record<string, { last: number; prevClose: number }>>(`/api/oanda/quotes?instruments=${chunk.map(([, r]) => r.symbol).join(",")}`);
+          for (const [s, r] of chunk) {
+            const q = j[r.symbol!];
+            if (q) emit(s, q.last, q.prevClose);
           }
         } catch {
           /* next poll */
         }
       }
-      for (const [s, r] of viaLse) {
-        if (stopped) break;
-        try {
-          const rows = await lseLatest(r.market!, r.symbol!, "1d");
-          const last = rows[rows.length - 1];
-          if (last) emit(s, last[4], rows[rows.length - 2]?.[4] ?? last[1]);
-        } catch {
-          /* next poll */
+      const viaLse = routed.filter(([, r]) => r.src === "lse");
+      const slowEvery = viaLse.length ? 30_000 : 10_000;
+      if (Date.now() - slowAt >= slowEvery) {
+        slowAt = Date.now();
+        const viaYahoo = routed.filter(([, r]) => r.src === "yahoo").map(([s]) => s);
+        const byYahoo = new Map(viaYahoo.map((s) => [instOf(s).yahoo, s]));
+        const yahoos = [...byYahoo.keys()];
+        for (let i = 0; i < yahoos.length && !stopped; i += 20) {
+          try {
+            const j = await getJson<Record<string, { last: number; prevClose: number }>>(`/api/market/quotes?symbols=${yahoos.slice(i, i + 20).map(encodeURIComponent).join(",")}`);
+            for (const [y, q] of Object.entries(j)) {
+              const s = byYahoo.get(y);
+              if (s) emit(s, q.last, q.prevClose);
+            }
+          } catch {
+            /* next poll */
+          }
+        }
+        for (const [s, r] of viaLse) {
+          if (stopped) break;
+          try {
+            const rows = await lseLatest(r.market!, r.symbol!, "1d");
+            const last = rows[rows.length - 1];
+            if (last) emit(s, last[4], rows[rows.length - 2]?.[4] ?? last[1]);
+          } catch {
+            /* next poll */
+          }
         }
       }
-      // LSE quotes cost API calls, so the watchlist refreshes them less often.
-      if (!stopped) timer = setTimeout(poll, document.hidden ? 60_000 : viaLse.length ? 30_000 : 10_000);
+      if (!stopped) timer = setTimeout(poll, document.hidden ? 60_000 : viaOanda.length ? 2_000 : slowEvery);
     };
     poll();
     return () => {
