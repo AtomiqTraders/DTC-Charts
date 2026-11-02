@@ -64,6 +64,8 @@ Workers & Pages → **dtc-charts → Settings → Variables and Secrets → Add*
 | Secret | `SESSION_SECRET`        | Any 40+ random characters (a password generator works) |
 | Text   | `PUBLIC_URL`            | Only if you use a custom domain, e.g. `https://charts.yourdomain.com` |
 | Secret | `LSE_KEY`               | Optional: London Strategic Edge key for deeper forex/metals history |
+| Secret | `OANDA_TOKEN`           | Recommended: real-time forex, gold/silver, index CFDs and oil (see below) |
+| Text   | `OANDA_ENV`             | `practice` for a demo account (default) or `live` for a real one |
 
 \* Discord → User Settings → Advanced → turn on **Developer Mode**, then right-click your
 name → **Copy User ID**. This attaches your existing scripts and settings to your account.
@@ -72,6 +74,16 @@ Click **Deploy** when it asks. Sign in on your site with Discord. If you're in t
 the charts open.
 
 > Never add a variable called `MODE`: `MODE=local` turns login off (it's only for your computer).
+
+### Real-time forex, gold and indices (OANDA, free)
+
+1. Open a free **demo (practice) account** at <https://www.oanda.com> (no deposit needed).
+2. Sign in to the demo account → **Manage API Access** (under your profile/tools menu) → **Generate** a token, then copy it.
+3. Add it in Cloudflare as the **Secret** `OANDA_TOKEN` (step 6) and click **Deploy**.
+
+Forex pairs, gold/silver, index CFDs (US30, NAS100, SPX500, GER40, UK100…) and oil then update about
+every second, and the chart legend shows **OANDA** as the source. Which instruments you get depends on
+your OANDA account's region; anything it doesn't offer keeps using Yahoo. Stocks always use Yahoo.
 
 ## 7. Your own domain (optional)
 
