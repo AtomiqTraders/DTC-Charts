@@ -16,6 +16,12 @@ export interface Env {
   SESSION_SECRET?: string;
   /** London Strategic Edge market data key (optional). */
   LSE_KEY?: string;
+  /** OANDA v20 API token (real-time forex, metals, index CFDs, energy). */
+  OANDA_TOKEN?: string;
+  /** "practice" (default, demo account) or "live". */
+  OANDA_ENV?: string;
+  /** Optional OANDA account id; the token's first account is used otherwise. */
+  OANDA_ACCOUNT?: string;
   /** "local" when running on your computer (no login). */
   MODE?: string;
 }
